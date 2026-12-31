@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+<title>Emberdeep</title>
+<style>
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; color: #d9c7a3;
+	font-family: Cochin, Baskerville, Palatino, "Palatino Linotype", Georgia, "Times New Roman", serif; }
+#canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; outline: none; background: #000; touch-action: none; }
+#boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+	background: radial-gradient(ellipse at 50% 62%, #2a1206 0%, #120703 38%, #000 78%); transition: opacity 0.6s ease; z-index: 10; user-select: none; }
+#boot.gone { opacity: 0; pointer-events: none; }
+#ember { width: 86px; height: 110px; margin-bottom: 18px; filter: drop-shadow(0 0 26px #ff6a1a); animation: flick 2.2s ease-in-out infinite; }
+@keyframes flick { 0%, 100% { transform: scale(1) rotate(-1deg); opacity: 0.95; } 35% { transform: scale(1.05, 1.09) rotate(1.5deg); opacity: 1; } 70% { transform: scale(0.97, 0.95) rotate(-0.5deg); opacity: 0.88; } }
+h1 { margin: 0; font-weight: 600; font-size: clamp(44px, 8vw, 96px); letter-spacing: 0.06em; color: #f1d9a4;
+	text-shadow: 0 0 34px rgba(255, 120, 30, 0.55), 0 2px 0 #3a1d08; }
+#sub { margin-top: 4px; font-size: clamp(14px, 1.6vw, 20px); letter-spacing: 0.34em; text-transform: uppercase; color: #a8875a; }
+#track { margin-top: 46px; width: min(520px, 70vw); height: 12px; border: 1px solid #7a5a2c; border-radius: 2px; background: #0b0503;
+	box-shadow: 0 0 0 3px #1a0d05, 0 0 22px rgba(255, 110, 20, 0.18); overflow: hidden; }
+#bar { height: 100%; width: 0%; background: linear-gradient(90deg, #7c1d05, #e2601a 60%, #ffc76a); box-shadow: 0 0 14px #ff7a22; transition: width 0.15s linear; }
+#note { margin-top: 16px; min-height: 1.4em; font-size: 16px; color: #9c8562; letter-spacing: 0.04em; text-align: center; padding: 0 20px; }
+#note.bad { color: #ff8d6b; }
+#hint { position: fixed; bottom: 22px; width: 100%; text-align: center; font-size: 14px; color: #6f5c40; letter-spacing: 0.05em; }
+</style>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Your browser does not support the canvas tag.</canvas>
+<div id="boot">
+	<svg id="ember" viewBox="0 0 86 110" aria-hidden="true">
+		<defs><radialGradient id="g" cx="50%" cy="72%" r="62%"><stop offset="0" stop-color="#fff3c4"/><stop offset="0.35" stop-color="#ffb23e"/><stop offset="0.75" stop-color="#e2501a"/><stop offset="1" stop-color="#7c1d05"/></radialGradient></defs>
+		<path fill="url(#g)" d="M43 2 C52 24 76 40 76 68 C76 91 61 108 43 108 C25 108 10 91 10 68 C10 52 20 42 26 30 C29 42 34 46 38 48 C36 32 38 16 43 2 Z"/>
+	</svg>
+	<h1>Emberdeep</h1>
+	<div id="sub">The fire below is waking</div>
+	<div id="track"><div id="bar"></div></div>
+	<div id="note">Kindling the forge&hellip;</div>
+	<div id="hint">Best in Chrome, Edge or Firefox on a computer &middot; F10 for full screen</div>
+</div>
+<script src="index.js"></script>
+<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":39275884,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+(function () {
+	const boot = document.getElementById('boot');
+	const bar = document.getElementById('bar');
+	const note = document.getElementById('note');
+	const lines = ['Kindling the forge…', 'Sharpening blades…', 'Waking the deep…', 'Lighting the torches…', 'Counting the dead…'];
+	function fail(msg) { note.textContent = msg; note.className = 'bad'; bar.style.width = '0%'; }
+
+	// Developer aid: ?scene=dungeon&floor=13&hero=wizard:female&level=30&party=auto&bot=1&fps=1&perf=1
+	// becomes the same options the desktop game takes after `--` (scripts/game.gd `_debug_args`).
+	const q = new URLSearchParams(window.location.search);
+	const args = [];
+	const valued = ['scene', 'floor', 'hero', 'level', 'party', 'menu', 'pboss', 'spec', 'gear', 'gfx', 'wpoff', 'wpat', 'camzoom', 'mods'];   // r3: mods (developer aid: same floor modifiers every run, to measure)
+	const flags = ['bot', 'fps', 'perf', 'pweak', 'pgod', 'allpowers', 'fairparty', 'warm', 'oldfigures', 'treeperf', 'nowarm', 'warmfx'];   // r3: oldfigures, to compare
+	for (const k of valued) { if (q.has(k)) { args.push('--' + k, q.get(k)); } }
+	for (const k of flags) { if (q.has(k) && q.get(k) !== '0') { args.push('--' + k); } }
+	if (q.has('hero') && !q.get('hero').includes(':')) { args[args.indexOf('--hero') + 1] = q.get('hero') + ':male'; }
+	const extra = args.length ? ['--'].concat(args) : [];
+
+	const engine = new Engine(GODOT_CONFIG);
+	window.emberdeep = { engine: engine, started: false, perf: [], t0: performance.now(), loadMs: 0 };
+	if (q.has('perf')) {
+		// Developer aid: keep the game's profile lines where a test script can read them.
+		const log = console.log;
+		// r4: count what the game asks of WebGL between PERF lines (shader links and their cost, uploads, read-backs).
+		const gl = window.emberdeep.gl = { links: 0, linkMs: 0, tex: 0, texMs: 0, buf: 0, bufMs: 0, read: 0, readMs: 0, draw: 0, drawMs: 0, comp: 0, compMs: 0, cbMs: 0, cbMax: 0, total: { links: 0, linkMs: 0, read: 0, readMs: 0 } };
+		const P = WebGL2RenderingContext.prototype;
+		const wrap = function (name, n, ms) { const f = P[name]; if (!f) { return; } P[name] = function () { const t = performance.now(); const r = f.apply(this, arguments); gl[ms] += performance.now() - t; gl[n] += 1; return r; }; };
+		wrap('linkProgram', 'links', 'linkMs');
+		{ const f = P.getProgramParameter; P.getProgramParameter = function (p, what) { const t = performance.now(); const r = f.call(this, p, what); if (what === 0x8B82) { gl.linkMs += performance.now() - t; } return r; }; }
+		for (const k of ['texImage2D', 'compressedTexImage2D', 'texSubImage2D', 'compressedTexSubImage2D', 'texStorage2D', 'texImage3D']) { wrap(k, 'tex', 'texMs'); }
+		for (const k of ['bufferData', 'bufferSubData']) { wrap(k, 'buf', 'bufMs'); }
+		for (const k of ['getBufferSubData', 'readPixels']) { wrap(k, 'read', 'readMs'); }
+		for (const k of ['compileShader', 'getShaderParameter', 'getProgramInfoLog', 'getShaderInfoLog', 'finish', 'clientWaitSync']) { wrap(k, 'comp', 'compMs'); }
+		{ const raf = window.requestAnimationFrame; window.requestAnimationFrame = function (cb) { return raf.call(window, function (t) { const t0 = performance.now(); cb(t); const d = performance.now() - t0; gl.cbMs += d; if (d > gl.cbMax) { gl.cbMax = d; } }); }; }
+		console.log = function () {
+			const m = String(arguments[0]);
+			if (m.startsWith('PERF') || m.startsWith('GFX') || m.startsWith('HITCH') || m.startsWith('STAGE') || m.startsWith('BOARD') || m.startsWith('WARM') || m.startsWith('TREEPERF')) { window.emberdeep.perf.push(m); }
+			if (m.startsWith('PERF') || m.startsWith('HITCH')) {
+				gl.total.links += gl.links; gl.total.linkMs += gl.linkMs; gl.total.read += gl.read; gl.total.readMs += gl.readMs;
+				window.emberdeep.perf.push('GL t ' + ((performance.now() - window.emberdeep.t0) / 1000).toFixed(2) + ' links ' + gl.links + ' ' + gl.linkMs.toFixed(0) + ' ms | tex ' + gl.tex + ' ' + gl.texMs.toFixed(0) + ' ms | buf ' + gl.buf + ' ' + gl.bufMs.toFixed(0) + ' ms | read ' + gl.read + ' ' + gl.readMs.toFixed(0) + ' ms | compile-calls ' + gl.comp + ' ' + gl.compMs.toFixed(0) + ' ms | main-thread ' + gl.cbMs.toFixed(0) + ' ms, longest ' + gl.cbMax.toFixed(0));
+				gl.links = 0; gl.linkMs = 0; gl.tex = 0; gl.texMs = 0; gl.buf = 0; gl.bufMs = 0; gl.read = 0; gl.readMs = 0; gl.draw = 0; gl.drawMs = 0; gl.comp = 0; gl.compMs = 0; gl.cbMs = 0; gl.cbMax = 0;
+			}
+			log.apply(console, arguments);
+		};
+		const err = console.error;
+		window.emberdeep.errors = [];
+		console.error = function () { window.emberdeep.errors.push(String(arguments[0]).slice(0, 400)); err.apply(console, arguments); };
+	}
+	const missing = Engine.getMissingFeatures({ threads: GODOT_THREADS_ENABLED });
+	if (missing.length !== 0) {
+		fail('This browser cannot run Emberdeep (' + missing.join(', ') + '). Try a current Chrome, Edge or Firefox.');
+		return;
+	}
+	let step = 0;
+	const ticker = setInterval(function () { step = (step + 1) % lines.length; if (note.className !== 'bad') { note.textContent = lines[step]; } }, 2600);
+	engine.startGame({
+		args: extra,
+		onProgress: function (current, total) {
+			if (total > 0) { bar.style.width = Math.min(96, 96 * current / total).toFixed(1) + '%'; }
+			else { bar.style.width = Math.min(90, 8 + current / 1048576).toFixed(1) + '%'; }
+		},
+	}).then(function () {
+		clearInterval(ticker);
+		bar.style.width = '100%';
+		window.emberdeep.started = true;
+		window.emberdeep.loadMs = Math.round(performance.now() - window.emberdeep.t0);
+		// The game's own first frame is black and fades in; drop the curtain just after it.
+		setTimeout(function () { boot.className = 'gone'; document.getElementById('canvas').focus(); }, 350);
+	}, function (err) {
+		clearInterval(ticker);
+		fail('Emberdeep could not start: ' + (err && err.message ? err.message : err));
+	});
+	// Keep the browser from scrolling or opening menus on game keys, and from a right-click menu.
+	window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+	window.addEventListener('keydown', function (e) {
+		if (['Tab', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'F1', 'F3'].includes(e.key) && document.activeElement !== document.getElementById('canvas')) {
+			e.preventDefault();
+			document.getElementById('canvas').focus();
+		}
+	});
+	window.addEventListener('mousedown', function () { document.getElementById('canvas').focus(); });
+	// In full screen, ask the browser to hand Escape and Tab to the game (Chrome and Edge can:
+	// Escape then opens the game's menu and HOLDING Escape leaves full screen).
+	// Tab hidden or shown: tell the game, which saves, pauses and mutes (scripts/gfx.gd).
+	document.addEventListener('visibilitychange', function () { if (window.emberdeepVisibility) { window.emberdeepVisibility(document.hidden === true); } });
+	window.addEventListener('pagehide', function () { if (window.emberdeepVisibility) { window.emberdeepVisibility(true); } });
+	document.addEventListener('fullscreenchange', function () {
+		if (navigator.keyboard && navigator.keyboard.lock) {
+			if (document.fullscreenElement) { navigator.keyboard.lock(['Escape', 'Tab']).catch(function () {}); }
+			else { navigator.keyboard.unlock(); }
+		}
+	});
+}());
+</script>
+</body>
+</html>
+
